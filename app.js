@@ -1035,6 +1035,14 @@ async function streamChat(conv, msg, paint) {
     messages: buildApiMessages(conv)
   };
   if (String(body.model).startsWith('deepseek') && settings.thinkingOff) body.thinking = { type: 'disabled' };
+  // 消息里带链接时，让 deepseek-flash 自动读一下网页
+  let lastUserText = '';
+  for (let i = body.messages.length - 1; i >= 0; i--) {
+    if (body.messages[i].role === 'user') { lastUserText = String(body.messages[i].content || ''); break; }
+  }
+  if (/https?:\/\/[^\s]+/i.test(lastUserText) && /^deepseek-(flash|v4-flash)/.test(String(body.model))) {
+    body.tools = [{ type: 'deepseek_read_url' }];
+  }
   const res = await fetch(apiUrl(), {
     method: 'POST',
     headers: {
@@ -1109,6 +1117,7 @@ async function send() {
   inputEl.value = '';
   autoGrow();
   saveConvs();
+  if (/https?:\/\/[^\s]+/i.test(text)) toast('收到链接，ta 会先读一下这个网页');
 
   if (isFirst) msgsEl.innerHTML = '';
   appendMsgEl({ role: 'user', content: text });
