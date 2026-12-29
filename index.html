@@ -99,6 +99,8 @@ html[data-theme="night"] .avatar { border-color: #2a2a40; }
 .mini-row { display: flex; gap: 12px; margin-bottom: 12px; }
 .mini-card { flex: 1; background: var(--tint); border: 1px solid var(--tint-border); border-radius: 22px; padding: 14px 16px; min-height: 98px; min-width: 0; }
 .mini-label { font-size: 12.5px; color: var(--muted); }
+.daily-refresh { background: none; border: none; color: var(--muted); font-size: 16px; cursor: pointer; padding: 0 2px; font-family: inherit; opacity: .7; line-height: 1; }
+.daily-refresh:active { opacity: 1; }
 .mini-value { font-size: 18px; font-weight: 800; margin-top: 6px; line-height: 1.4; word-break: break-word; }
 .mini-value small { font-size: 13px; font-weight: 600; color: var(--muted); }
 
@@ -287,7 +289,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
 
       <div class="mini-row">
         <section class="mini-card">
-          <div class="mini-label">今日一句</div>
+          <div class="mini-label" style="display:flex;justify-content:space-between;align-items:center">今日一句<button class="daily-refresh" id="btnDailyRefresh" type="button" aria-label="换一句" title="换一句">↻</button></div>
           <div class="mini-value" id="dailyLine">…</div>
         </section>
         <section class="mini-card">

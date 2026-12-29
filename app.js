@@ -6,6 +6,7 @@ const K_ACTIVE = 'tc_active_v1';
 const K_MEMORY = 'tc_memory_v1';
 const K_CYCLE = 'tc_cycle_v1';
 const K_NOTES = 'tc_notes_v1';
+const K_DAILY = 'tc_daily_v1';
 
 const DEFAULT_PERSONA = `你是用户的长期思考搭档，通过文字和 ta 聊天，说中文。
 
@@ -98,6 +99,8 @@ let toastTimer = null;
 let speakingBtn = null;
 let currentAudio = null;
 let currentAudioUrl = null;
+let dailyGen = false;
+let dailyTriedDate = '';
 
 /* ---------- 存储 ---------- */
 
@@ -740,6 +743,70 @@ function addNote() {
 
 /* ---------- 首页渲染 ---------- */
 
+function loadDaily() {
+  try { return JSON.parse(localStorage.getItem(K_DAILY) || 'null') || {}; } catch (e) { return {}; }
+}
+function saveDaily(d) {
+  try { localStorage.setItem(K_DAILY, JSON.stringify(d)); } catch (e) {}
+}
+
+async function generateDailyLine() {
+  const lines = [];
+  const conv = latestConv();
+  if (conv) {
+    const msgs = (conv.messages || []).filter(m => m.content && !m.error && (m.role === 'user' || m.role === 'assistant')).slice(-6);
+    for (const m of msgs) lines.push((m.role === 'user' ? '用户：' : 'AI：') + mdToPlain(m.content).slice(0, 220));
+  }
+  const mem = memory.trim().slice(0, 400);
+  const sys = '你是用户的思考搭档。请为 ta 写今天的「今日一句」：一句中文，20 到 40 个字，温柔、具体、有力量，不说教、不空洞、不鸡汤，不要引号、不要表情符号。只输出这一句话本身。';
+  let user;
+  if (lines.length) {
+    user = '最近的聊天记录：\n' + lines.join('\n') + (mem ? '\n\n用户的长期档案（节选）：\n' + mem : '') + '\n\n请根据这些写一句今天对 ta 说的话。';
+  } else {
+    user = '用户今天还没有和你聊天。' + (mem ? '用户的长期档案（节选）：\n' + mem + '\n\n' : '') + '请随机写一句今天适合 ta 看的话。';
+  }
+  const body = {
+    model: settings.model || 'deepseek-flash',
+    stream: false,
+    temperature: 0.9,
+    max_tokens: 120,
+    messages: [{ role: 'system', content: sys }, { role: 'user', content: user }]
+  };
+  if (String(body.model).startsWith('deepseek')) body.thinking = { type: 'disabled' };
+  const res = await fetch(apiUrl(), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + settings.apiKey },
+    body: JSON.stringify(body)
+  });
+  if (!res.ok) return '';
+  const j = await res.json();
+  let t = (j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '';
+  t = t.replace(/^["“「『']+|["”」』']+$/g, '').replace(/\s+/g, ' ').trim();
+  if (t.length > 60) t = t.slice(0, 60);
+  return t;
+}
+
+async function maybeGenerateDaily(force) {
+  if (!settings.apiKey) return;
+  if (dailyGen) return;
+  const today = todayStr();
+  if (!force && dailyTriedDate === today) return;
+  dailyGen = true;
+  dailyTriedDate = today;
+  if (force && document.getElementById('home').classList.contains('active')) $('dailyLine').textContent = '…';
+  try {
+    const text = await generateDailyLine();
+    if (text) {
+      saveDaily({ date: today, text: text });
+      if (document.getElementById('home').classList.contains('active')) $('dailyLine').textContent = text;
+    }
+  } catch (e) {
+    // 失败就保留静态那句，不打扰用户
+  } finally {
+    dailyGen = false;
+  }
+}
+
 function dayOfYear(d) {
   const start = new Date(d.getFullYear(), 0, 0);
   return Math.floor((d - start) / 86400000);
@@ -763,7 +830,13 @@ function renderHome() {
   if (!(days >= 1)) days = 1;
   $('daysNum').textContent = String(days);
   $('daysMeta').textContent = start.replace(/-/g, '.') + ' 起 · 和' + nm + '一起';
-  $('dailyLine').textContent = DAY_LINES[dayOfYear(now) % DAY_LINES.length];
+  const daily = loadDaily();
+  if (daily.date === todayStr() && daily.text) {
+    $('dailyLine').textContent = daily.text;
+  } else {
+    $('dailyLine').textContent = DAY_LINES[dayOfYear(now) % DAY_LINES.length];
+    maybeGenerateDaily(false);
+  }
   const totalUserMsgs = convs.reduce((n, c) => n + ((c.messages || []).filter(m => m.role === 'user').length), 0);
   $('statMsgs').innerHTML = totalUserMsgs + ' <small>句</small>';
   let preview = '今天想到什么都可以说…';
@@ -1353,6 +1426,11 @@ function init() {
     cycleData.cycleLen = isNaN(v) ? 28 : Math.max(15, Math.min(60, v));
     saveCycle();
     refreshCycleViews();
+  });
+  $('btnDailyRefresh').addEventListener('click', () => {
+    if (!settings.apiKey) { toast('填上 API Key 后可以换一句'); return; }
+    if (dailyGen) { toast('正在写…'); return; }
+    maybeGenerateDaily(true);
   });
   $('btnAddNote').addEventListener('click', addNote);
   $('noteInput').addEventListener('keydown', (e) => {
