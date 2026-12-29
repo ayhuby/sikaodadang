@@ -167,6 +167,16 @@ html[data-theme="night"] .avatar { border-color: #2a2a40; }
 #composer { flex: none; padding: 8px 12px calc(10px + env(safe-area-inset-bottom)); }
 .composer-inner { max-width: 720px; margin: 0 auto; display: flex; align-items: flex-end; gap: 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 24px; padding: 6px 6px 6px 16px; box-shadow: var(--shadow); }
 .composer-inner:focus-within { border-color: var(--accent); }
+.attach-btn { flex: none; width: 36px; height: 36px; border-radius: 50%; border: none; background: var(--bg-soft); color: var(--muted); font-size: 21px; line-height: 1; display: flex; align-items: center; justify-content: center; cursor: pointer; font-family: inherit; }
+.attach-btn:active { background: var(--user-bg); }
+.attach-bar { max-width: 720px; margin: 0 auto 8px; display: flex; gap: 8px; flex-wrap: wrap; }
+.attach-bar:empty { display: none; }
+.attach-thumb { position: relative; width: 64px; height: 64px; border-radius: 12px; overflow: hidden; border: 1px solid var(--border); background: var(--card-2); }
+.attach-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.attach-thumb button { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border-radius: 50%; border: none; background: rgba(0, 0, 0, .55); color: #fff; font-size: 11px; line-height: 1; cursor: pointer; padding: 0; font-family: inherit; }
+.bubble-imgs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.bubble-imgs img { max-width: 100%; max-height: 240px; border-radius: 12px; display: block; }
+.bubble-imgs img:only-child { margin-bottom: 0; }
 #input { flex: 1; border: none; outline: none; background: transparent; color: var(--text); font-family: inherit; font-size: 16px; line-height: 1.5; padding: 7px 0; resize: none; max-height: 140px; }
 #input::placeholder { color: var(--muted); }
 .send-btn { flex: none; width: 38px; height: 38px; border-radius: 50%; border: none; background: var(--accent); color: #fff; font-size: 19px; font-weight: 700; display: flex; align-items: center; justify-content: center; cursor: pointer; font-family: inherit; }
@@ -377,10 +387,13 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
     </header>
     <main id="msgs"></main>
     <footer id="composer">
+      <div id="attachBar" class="attach-bar"></div>
       <div class="composer-inner">
-        <textarea id="input" rows="1" placeholder="说点什么…"></textarea>
+        <button id="btnAttach" class="attach-btn" type="button" aria-label="添加图片" title="添加图片">＋</button>
+        <textarea id="input" rows="1" placeholder="说点什么…也可以发图片"></textarea>
         <button id="btnSend" class="send-btn" aria-label="发送">↑</button>
       </div>
+      <input id="chatImageFile" type="file" accept="image/*" multiple style="display:none">
     </footer>
   </div>
 </div>
@@ -424,7 +437,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
       </label>
       <label class="field">模型
         <input id="setModel" type="text" list="models" autocapitalize="off" autocomplete="off" spellcheck="false">
-        <span class="hint" style="display:block;margin-top:6px">发带链接的消息时，会自动让 ta 先读一下那个网页（仅 deepseek-flash 支持）。</span>
+        <span class="hint" style="display:block;margin-top:6px">发带链接的消息会自动读网页，发图片可以让 ta 看图 / 识别图上的字（这两项需要 deepseek-flash 模型）。</span>
         <datalist id="models">
           <option value="deepseek-flash"></option>
           <option value="deepseek-v4-pro"></option>

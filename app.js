@@ -101,6 +101,8 @@ let currentAudio = null;
 let currentAudioUrl = null;
 let dailyGen = false;
 let dailyTriedDate = '';
+let attachments = [];
+let quotaWarned = false;
 
 /* ---------- 存储 ---------- */
 
@@ -143,7 +145,12 @@ function loadConvs() {
     return Array.isArray(c) ? c : [];
   } catch (e) { return []; }
 }
-function saveConvs() { try { localStorage.setItem(K_CONVS, JSON.stringify(convs)); } catch (e) {} }
+function saveConvs() {
+  try { localStorage.setItem(K_CONVS, JSON.stringify(convs)); }
+  catch (e) {
+    if (!quotaWarned) { quotaWarned = true; toast('本地空间快满了：先导出备份，再删掉一些旧对话'); }
+  }
+}
 function saveMemory() { localStorage.setItem(K_MEMORY, memory); }
 function loadCycle() {
   try {
@@ -844,7 +851,7 @@ function renderHome() {
   if (conv) {
     const list = conv.messages.filter(m => m.content && m.role);
     const lastMsg = list.slice(-1)[0];
-    if (lastMsg) preview = mdToPlain(lastMsg.content).slice(0, 40) || preview;
+    if (lastMsg) preview = mdToPlain(lastMsg.content || '').slice(0, 40) || (lastMsg.images && lastMsg.images.length ? '（发了张图片）' : preview);
   }
   $('chatPreview').textContent = preview;
   const info = cycleInfo();
@@ -913,7 +920,23 @@ function appendMsgEl(msg) {
   if (msg.role === 'user') {
     const b = document.createElement('div');
     b.className = 'bubble';
-    b.textContent = msg.content;
+    if (msg.images && msg.images.length) {
+      const wrapI = document.createElement('div');
+      wrapI.className = 'bubble-imgs';
+      for (const src of msg.images) {
+        const im = document.createElement('img');
+        im.src = src;
+        im.alt = '图片';
+        wrapI.appendChild(im);
+      }
+      b.appendChild(wrapI);
+    }
+    if (msg.content) {
+      const t = document.createElement('div');
+      t.className = 'bubble-text';
+      t.textContent = msg.content;
+      b.appendChild(t);
+    }
     wrap.appendChild(b);
   } else {
     const inner = document.createElement('div');
@@ -1002,14 +1025,30 @@ function systemPrompt() {
 }
 
 function buildApiMessages(conv) {
-  let hist = conv.messages
-    .filter(m => (m.role === 'user' || m.role === 'assistant') && m.content && !m.error)
-    .map(m => ({ role: m.role, content: m.content }));
+  const msgs = conv.messages.filter(m => (m.role === 'user' || m.role === 'assistant') && (m.content || (m.images && m.images.length)) && !m.error);
+  let lastUserIdx = -1;
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    if (msgs[i].role === 'user') { lastUserIdx = i; break; }
+  }
+  let hist = msgs.map((m, i) => {
+    if (m.role === 'user' && m.images && m.images.length) {
+      if (i === lastUserIdx) {
+        const parts = [];
+        if (m.content) parts.push({ type: 'text', text: m.content });
+        for (const url of m.images) parts.push({ type: 'image_url', image_url: { url } });
+        return { role: 'user', content: parts };
+      }
+      return { role: 'user', content: (m.content || '') + (m.content ? '\n' : '') + '（之前发过的图片，此处省略）' };
+    }
+    return { role: m.role, content: m.content };
+  });
   if (hist.length > 40) hist = hist.slice(-40);
   let total = 0;
   const out = [];
   for (let i = hist.length - 1; i >= 0; i--) {
-    total += hist[i].content.length;
+    const c = hist[i].content;
+    const len = typeof c === 'string' ? c.length : JSON.stringify(c).length;
+    total += Math.min(len, 8000);
     if (total > 60000 && out.length) break;
     out.unshift(hist[i]);
   }
@@ -1089,6 +1128,66 @@ async function streamChat(conv, msg, paint) {
   }
 }
 
+/* ---------- 图片附件 ---------- */
+
+function compressImageFile(file, max, quality, cb) {
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      const scale = Math.min(1, max / Math.max(img.width, img.height));
+      const w = Math.max(1, Math.round(img.width * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      let out;
+      try { out = c.toDataURL('image/jpeg', quality); } catch (e) { out = img.src; }
+      cb(out);
+    };
+    img.onerror = () => toast('这张图读不出来');
+    img.src = String(reader.result);
+  };
+  reader.readAsDataURL(file);
+}
+
+function addAttachmentFiles(files) {
+  const arr = Array.from(files || []).filter(f => /^image\//.test(f.type));
+  if (!arr.length) { toast('只能添加图片'); return; }
+  const room = 4 - attachments.length;
+  if (room <= 0) { toast('一次最多带 4 张图'); return; }
+  if (arr.length > room) toast('一次最多带 4 张图');
+  arr.slice(0, room).forEach(file => {
+    compressImageFile(file, 1100, 0.82, (dataUrl) => {
+      if (attachments.length >= 4) return;
+      attachments.push(dataUrl);
+      renderAttachBar();
+    });
+  });
+}
+
+function renderAttachBar() {
+  const bar = $('attachBar');
+  bar.innerHTML = '';
+  attachments.forEach((src, i) => {
+    const d = document.createElement('div');
+    d.className = 'attach-thumb';
+    const im = document.createElement('img');
+    im.src = src;
+    im.alt = '图片';
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = '×';
+    b.setAttribute('aria-label', '移除');
+    b.addEventListener('click', () => { attachments.splice(i, 1); renderAttachBar(); });
+    d.append(im, b);
+    bar.appendChild(d);
+  });
+}
+
 /* ---------- 发送 ---------- */
 
 function setStreaming(on) {
@@ -1101,8 +1200,14 @@ function setStreaming(on) {
 async function send() {
   if (streaming) return;
   const text = inputEl.value.trim();
-  if (!text) return;
+  const imgs = attachments.slice();
+  if (!text && !imgs.length) return;
   if (!settings.apiKey) { toast('先填上 API Key'); openPanel('settings'); return; }
+  if (imgs.length && /^deepseek-/.test(settings.model || '') && !/flash/.test(settings.model || '')) {
+    toast('看图需要 deepseek-flash 模型，去设置里改一下');
+    openPanel('settings');
+    return;
+  }
 
   let conv = activeConv();
   if (!conv) {
@@ -1111,16 +1216,20 @@ async function send() {
     setActive(conv.id);
   }
   const isFirst = conv.messages.length === 0;
-  conv.messages.push({ role: 'user', content: text });
-  if (!conv.title || conv.title === '新对话') conv.title = text.replace(/\s+/g, ' ').slice(0, 20);
+  const userMsg = { role: 'user', content: text };
+  if (imgs.length) userMsg.images = imgs;
+  conv.messages.push(userMsg);
+  if (!conv.title || conv.title === '新对话') conv.title = text ? text.replace(/\s+/g, ' ').slice(0, 20) : '图片';
   conv.updatedAt = Date.now();
   inputEl.value = '';
+  attachments = [];
+  renderAttachBar();
   autoGrow();
   saveConvs();
   if (/https?:\/\/[^\s]+/i.test(text)) toast('收到链接，ta 会先读一下这个网页');
 
   if (isFirst) msgsEl.innerHTML = '';
-  appendMsgEl({ role: 'user', content: text });
+  appendMsgEl(userMsg);
 
   const msg = { role: 'assistant', content: '' };
   conv.messages.push(msg);
@@ -1253,7 +1362,7 @@ async function updateMemory() {
   if (!settings.apiKey) { toast('先填上 API Key'); switchTab('settings'); return; }
   const conv = activeConv();
   const recent = conv
-    ? conv.messages.filter(m => m.content && m.role).slice(-30).map(m => (m.role === 'user' ? '用户：' : 'AI：') + m.content).join('\n')
+    ? conv.messages.filter(m => m.role && (m.content || (m.images && m.images.length))).slice(-30).map(m => (m.role === 'user' ? '用户：' : 'AI：') + (m.content || '（发了图片）')).join('\n')
     : '';
   if (!recent) { toast('当前还没有对话可以整理'); return; }
   const btn = $('btnUpdateMemory');
@@ -1441,6 +1550,11 @@ function init() {
     if (dailyGen) { toast('正在写…'); return; }
     maybeGenerateDaily(true);
   });
+  $('btnAttach').addEventListener('click', () => $('chatImageFile').click());
+  $('chatImageFile').addEventListener('change', (e) => {
+    addAttachmentFiles(e.target.files);
+    e.target.value = '';
+  });
   $('btnAddNote').addEventListener('click', addNote);
   $('noteInput').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); addNote(); }
@@ -1449,11 +1563,11 @@ function init() {
   // 聊天
   $('btnBack').addEventListener('click', () => showView('home'));
   $('btnMenu').addEventListener('click', () => openPanel('convs'));
-  $('btnNew').addEventListener('click', () => { setActive(null); renderMessages(); inputEl.focus(); });
+  $('btnNew').addEventListener('click', () => { setActive(null); attachments = []; renderAttachBar(); renderMessages(); inputEl.focus(); });
 
   // 面板
   $('btnClosePanel').addEventListener('click', closePanel);
-  $('btnNewConv').addEventListener('click', () => { setActive(null); closePanel(); showView('chat'); inputEl.focus(); });
+  $('btnNewConv').addEventListener('click', () => { setActive(null); attachments = []; renderAttachBar(); closePanel(); showView('chat'); inputEl.focus(); });
   document.querySelectorAll('.tab').forEach(t => {
     t.addEventListener('click', () => switchTab(t.dataset.tab));
   });
