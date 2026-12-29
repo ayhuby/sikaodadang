@@ -440,6 +440,14 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
           <option value="night">夜空</option>
         </select>
       </label>
+      <label class="field">朗读音色
+        <select id="setVoice">
+          <option value="system">手机自带语音（免费）</option>
+          <option value="stella">海星 · 女声（DeepSeek 官方语音）</option>
+          <option value="tide">暗潮 · 男声（DeepSeek 官方语音）</option>
+        </select>
+        <span class="hint" style="display:block;margin-top:6px">官方语音按字数计费（约 3 元/万字，限时半价；一段 100 字的回复约 3～6 分钱），从你的 DeepSeek 余额扣；手机自带语音免费。</span>
+      </label>
       <label class="check-row"><input id="setThinkingOff" type="checkbox"><span>关闭思考模式 <small>（回答更快，但不如默认聪明）</small></span></label>
       <label class="check-row"><input id="setAutoRead" type="checkbox"><span>收到回复后自动朗读 <small>（用手机自带语音）</small></span></label>
       <label class="field">人设与规则

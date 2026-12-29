@@ -96,6 +96,8 @@ let aborter = null;
 let stick = true;
 let toastTimer = null;
 let speakingBtn = null;
+let currentAudio = null;
+let currentAudioUrl = null;
 
 /* ---------- 存储 ---------- */
 
@@ -110,6 +112,7 @@ function defaultSettings() {
     theme: 'pink',
     autoRead: false,
     thinkingOff: false,
+    voice: 'system',
     avatarAi: '🌙',
     avatarMe: '🌷',
     startDate: todayStr(),
@@ -266,19 +269,28 @@ function resetSpeakBtn(btn) {
   btn.classList.remove('speaking');
 }
 
+function stopCurrentSpeech() {
+  try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+  if (currentAudio) { try { currentAudio.pause(); } catch (e) {} currentAudio = null; }
+  if (currentAudioUrl) { try { URL.revokeObjectURL(currentAudioUrl); } catch (e) {} currentAudioUrl = null; }
+  if (speakingBtn) resetSpeakBtn(speakingBtn);
+  speakingBtn = null;
+}
+
 function speak(text, btn) {
-  if (!('speechSynthesis' in window)) { toast('这个浏览器不支持朗读'); return; }
-  const synth = window.speechSynthesis;
   const plain = mdToPlain(text);
   if (!plain) return;
-  if (speakingBtn === btn && (synth.speaking || synth.pending)) {
-    synth.cancel();
-    resetSpeakBtn(btn);
-    speakingBtn = null;
-    return;
-  }
-  if (speakingBtn) resetSpeakBtn(speakingBtn);
-  synth.cancel();
+  // 同一个按钮再点一下 = 停止
+  if (speakingBtn === btn) { stopCurrentSpeech(); return; }
+  stopCurrentSpeech();
+  const voice = settings.voice || 'system';
+  if (voice === 'stella' || voice === 'tide') speakDeepSeek(plain, voice, btn);
+  else speakSystem(plain, btn);
+}
+
+function speakSystem(plain, btn) {
+  if (!('speechSynthesis' in window)) { toast('这个浏览器不支持朗读'); return; }
+  const synth = window.speechSynthesis;
   const u = new SpeechSynthesisUtterance(plain);
   u.lang = 'zh-CN';
   const v = pickZhVoice(synth.getVoices());
@@ -291,6 +303,51 @@ function speak(text, btn) {
   btn.textContent = '停止朗读';
   btn.classList.add('speaking');
   try { synth.speak(u); } catch (e) { done(); }
+}
+
+function ttsUrl() {
+  let b = (settings.baseUrl || 'https://api.deepseek.com/v1').trim().replace(/\/+$/, '');
+  b = b.replace(/\/chat\/completions$/, '');
+  if (/\/tools\/tts$/.test(b)) return b;
+  return b + '/tools/tts';
+}
+
+async function speakDeepSeek(plain, voice, btn) {
+  speakingBtn = btn;
+  btn.textContent = '停止朗读';
+  btn.classList.add('speaking');
+  const text = plain.length > 3000 ? plain.slice(0, 3000) + '…' : plain;
+  try {
+    const res = await fetch(ttsUrl(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + settings.apiKey },
+      body: JSON.stringify({ text: text, voice_id: voice, format: 'wav' })
+    });
+    if (!res.ok) {
+      let detail = '';
+      try { const j = await res.json(); detail = (j.error && j.error.message) || ''; } catch (e) {}
+      throw new ApiError(res.status, detail);
+    }
+    const blob = await res.blob();
+    if (speakingBtn !== btn) return; // 等待期间用户点了停止
+    currentAudioUrl = URL.createObjectURL(blob);
+    const audio = new Audio(currentAudioUrl);
+    currentAudio = audio;
+    const done = () => {
+      if (speakingBtn === btn) { resetSpeakBtn(btn); speakingBtn = null; }
+      if (currentAudio === audio) currentAudio = null;
+    };
+    audio.onended = done;
+    audio.onerror = done;
+    try { await audio.play(); } catch (e) { done(); }
+  } catch (err) {
+    if (speakingBtn === btn) { resetSpeakBtn(btn); speakingBtn = null; }
+    if (err instanceof ApiError && err.status === 402) toast('余额不足，先用手机语音读');
+    else if (err instanceof ApiError && err.status === 401) toast('API Key 不对，先用手机语音读');
+    else if (err instanceof ApiError && err.status === 429) toast('请求太频繁，先用手机语音读');
+    else toast('官方语音没连上，先用手机语音读');
+    speakSystem(plain, btn);
+  }
 }
 
 /* ---------- Markdown ---------- */
@@ -1061,6 +1118,7 @@ function fillSettingsForm() {
   $('tempVal').textContent = settings.temp;
   $('setStartDate').value = settings.startDate || todayStr();
   $('setTheme').value = THEMES.some(t => t.id === settings.theme) ? settings.theme : 'pink';
+  $('setVoice').value = (settings.voice === 'stella' || settings.voice === 'tide') ? settings.voice : 'system';
   $('setThinkingOff').checked = !!settings.thinkingOff;
   $('setAutoRead').checked = !!settings.autoRead;
   $('setPersona').value = settings.persona || DEFAULT_PERSONA;
@@ -1324,6 +1382,7 @@ function init() {
     settings.theme = $('setTheme').value || 'pink';
     settings.autoRead = $('setAutoRead').checked;
     settings.thinkingOff = $('setThinkingOff').checked;
+    settings.voice = $('setVoice').value || 'system';
     settings.persona = $('setPersona').value.trim() || DEFAULT_PERSONA;
     applyTheme(settings.theme);
     saveSettings();
