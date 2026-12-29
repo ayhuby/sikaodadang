@@ -104,11 +104,12 @@ function defaultSettings() {
     name: '搭档',
     baseUrl: 'https://api.deepseek.com/v1',
     apiKey: '',
-    model: 'deepseek-chat',
+    model: 'deepseek-flash',
     temp: 0.8,
     persona: DEFAULT_PERSONA,
     theme: 'pink',
     autoRead: false,
+    thinkingOff: false,
     avatarAi: '🌙',
     avatarMe: '🌷',
     startDate: todayStr(),
@@ -117,10 +118,17 @@ function defaultSettings() {
   };
 }
 function loadSettings() {
+  let s;
   try {
-    const s = JSON.parse(localStorage.getItem(K_SETTINGS) || 'null');
-    return Object.assign(defaultSettings(), s || {});
-  } catch (e) { return defaultSettings(); }
+    const raw = JSON.parse(localStorage.getItem(K_SETTINGS) || 'null');
+    s = Object.assign(defaultSettings(), raw || {});
+  } catch (e) { s = defaultSettings(); }
+  // 旧模型名已退役：deepseek-chat / deepseek-reasoner → deepseek-flash
+  if (s.model === 'deepseek-chat' || s.model === 'deepseek-reasoner') {
+    s.model = 'deepseek-flash';
+    try { localStorage.setItem(K_SETTINGS, JSON.stringify(s)); } catch (e) {}
+  }
+  return s;
 }
 function saveSettings() { localStorage.setItem(K_SETTINGS, JSON.stringify(settings)); }
 function loadConvs() {
@@ -896,6 +904,7 @@ async function streamChat(conv, msg, paint) {
     temperature: Number(settings.temp),
     messages: buildApiMessages(conv)
   };
+  if (String(body.model).startsWith('deepseek') && settings.thinkingOff) body.thinking = { type: 'disabled' };
   const res = await fetch(apiUrl(), {
     method: 'POST',
     headers: {
@@ -1052,6 +1061,7 @@ function fillSettingsForm() {
   $('tempVal').textContent = settings.temp;
   $('setStartDate').value = settings.startDate || todayStr();
   $('setTheme').value = THEMES.some(t => t.id === settings.theme) ? settings.theme : 'pink';
+  $('setThinkingOff').checked = !!settings.thinkingOff;
   $('setAutoRead').checked = !!settings.autoRead;
   $('setPersona').value = settings.persona || DEFAULT_PERSONA;
 }
@@ -1307,12 +1317,13 @@ function init() {
     settings.name = $('setName').value.trim() || '搭档';
     settings.baseUrl = $('setBase').value.trim() || 'https://api.deepseek.com/v1';
     settings.apiKey = $('setKey').value.trim();
-    settings.model = $('setModel').value.trim() || 'deepseek-chat';
+    settings.model = $('setModel').value.trim() || 'deepseek-flash';
     const tv = parseFloat($('setTemp').value);
     settings.temp = isNaN(tv) ? 0.8 : Math.min(1.5, Math.max(0, tv));
     settings.startDate = $('setStartDate').value || todayStr();
     settings.theme = $('setTheme').value || 'pink';
     settings.autoRead = $('setAutoRead').checked;
+    settings.thinkingOff = $('setThinkingOff').checked;
     settings.persona = $('setPersona').value.trim() || DEFAULT_PERSONA;
     applyTheme(settings.theme);
     saveSettings();

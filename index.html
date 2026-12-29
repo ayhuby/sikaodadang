@@ -423,8 +423,9 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
       <label class="field">模型
         <input id="setModel" type="text" list="models" autocapitalize="off" autocomplete="off" spellcheck="false">
         <datalist id="models">
-          <option value="deepseek-chat"></option>
-          <option value="deepseek-reasoner"></option>
+          <option value="deepseek-flash"></option>
+          <option value="deepseek-v4-pro"></option>
+          <option value="deepseek-v4-flash"></option>
         </datalist>
       </label>
       <label class="field">温度 <span id="tempVal">0.8</span>
@@ -439,6 +440,7 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
           <option value="night">夜空</option>
         </select>
       </label>
+      <label class="check-row"><input id="setThinkingOff" type="checkbox"><span>关闭思考模式 <small>（回答更快，但不如默认聪明）</small></span></label>
       <label class="check-row"><input id="setAutoRead" type="checkbox"><span>收到回复后自动朗读 <small>（用手机自带语音）</small></span></label>
       <label class="field">人设与规则
         <textarea id="setPersona" rows="12"></textarea>
